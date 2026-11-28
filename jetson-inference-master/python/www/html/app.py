@@ -1,7 +1,4 @@
-cd "C:\Intelligent Image recognition system"
-git commit -m "Initial project upload"
-git remote add origin https://github.com/venkygcu/Intelligent-image-recognition-system.git
-git push -u origin main#!/usr/bin/env python3
+#!/usr/bin/env python3
 #
 # Copyright (c) 2023, NVIDIA CORPORATION. All rights reserved.
 #
