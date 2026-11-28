@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#071019">
+    <meta name="description" content="A private, browser-based object detection demo for images, video, and webcam.">
+    <title>Vision Studio — Browser Object Detection</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+    <script src="vision.js" defer></script>
+  </head>
+  <body>
+    <div class="depth-field" aria-hidden="true">
+      <div class="depth-orb depth-orb--lime"></div>
+      <div class="depth-orb depth-orb--cyan"></div>
+      <div class="perspective-grid"></div>
+    </div>
+
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="./" aria-label="Vision Studio home">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span>VISION<span class="brand-light">/STUDIO</span></span>
+        </a>
+        <div class="topbar-meta">
+          <span class="local-badge"><span class="local-dot"></span> LOCAL AI</span>
+          <span class="model-indicator" id="model-indicator"><span class="indicator-dot"></span><span id="model-status">MODEL IDLE</span></span>
+        </div>
+      </header>
+
+      <main>
+        <section class="intro" id="intro">
+          <div class="eyebrow"><span class="eyebrow-line"></span> OBJECT PERCEPTION · COCO-SSD</div>
+          <h1>See what’s<br><span class="headline-accent">in the frame.</span></h1>
+          <p class="intro-copy">A closer look at everyday vision. Drop in a still, roll a clip, or open your camera to detect the objects around you.</p>
+        </section>
+
+        <section class="start-layout" id="start-view" aria-label="Choose media to analyze">
+          <div class="upload-panel" id="drop-zone" tabindex="0" role="button" aria-label="Choose an image or video file">
+            <div class="upload-orbit" aria-hidden="true">
+              <span class="orbit-ring orbit-ring--one"></span>
+              <span class="orbit-ring orbit-ring--two"></span>
+              <span class="upload-glyph"><span></span><i></i></span>
+              <span class="orbit-cross orbit-cross--a">+</span>
+              <span class="orbit-cross orbit-cross--b">+</span>
+            </div>
+            <div class="upload-content">
+              <p class="micro-label">01 / INPUT SOURCE</p>
+              <h2>Bring something<br>into focus.</h2>
+              <p class="upload-description">Drag a file onto this surface, or browse your device.</p>
+              <button class="button button--primary" id="choose-file" type="button">
+                <span class="button-icon" aria-hidden="true">＋</span> Choose media
+              </button>
+              <p class="file-types">JPG · PNG · WEBP <span>/</span> MP4 · WEBM · MOV*</p>
+              <p class="file-types file-codec-note">*Video codec support depends on your browser. H.264 MP4 is the safest choice.</p>
+            </div>
+            <span class="panel-index">VS—01</span>
+          </div>
+          <aside class="capture-panel">
+            <div class="capture-topline"><span class="micro-label">OR CAPTURE LIVE</span><span class="capture-signal" aria-hidden="true"></span></div>
+            <div class="camera-mark" aria-hidden="true"><span class="camera-lens"></span><span class="camera-flash"></span></div>
+            <h2>Look through<br>your camera.</h2>
+            <p>Stream stays on this device. Nothing is recorded or sent to a server.</p>
+            <button class="button button--outline" id="start-camera" type="button">
+              <span class="camera-button-icon" aria-hidden="true"></span> Start webcam
+            </button>
+            <span class="camera-footnote" id="camera-hint">Camera access requires localhost or HTTPS</span>
+          </aside>
+        </section>
+        <div class="start-message" id="start-message" tabindex="-1" role="status" aria-live="polite" hidden>
+          <span class="message-symbol" aria-hidden="true">!</span>
+          <span id="start-message-text"></span>
+        </div>
+
+        <section class="analysis-view" id="analysis-view" aria-label="Media analysis" hidden>
+          <div class="analysis-heading">
+            <div>
+              <p class="micro-label">LIVE INSPECTION / <span id="media-kind-label">IMAGE</span></p>
+              <h2>Analysis <span class="heading-muted">surface</span></h2>
+            </div>
+            <div class="analysis-actions">
+              <span class="run-state" id="run-state"><span class="run-state-dot"></span><span id="run-state-text">PREPARING</span></span>
+              <button class="button button--quiet" id="change-media" type="button">Change media</button>
+              <button class="button button--stop" id="stop-camera" type="button" hidden>Stop camera</button>
+            </div>
+          </div>
+
+          <div class="analysis-grid">
+            <section class="preview-column" aria-label="Media preview">
+              <div class="preview-topline">
+                <span id="media-name">NO MEDIA SELECTED</span>
+                <span class="preview-dimensions" id="media-dimensions">—</span>
+              </div>
+              <div class="preview-stage" id="preview-stage">
+                <img id="image-preview" alt="Selected image, with object detections overlaid" hidden>
+                <video id="video-preview" playsinline muted controls hidden></video>
+                <canvas id="detection-overlay" aria-hidden="true"></canvas>
+                <div class="stage-placeholder" id="stage-placeholder">
+                  <span class="placeholder-target" aria-hidden="true"></span>
+                  <p>Waiting for a frame</p>
+                </div>
+                <div class="stage-corner stage-corner--tl" aria-hidden="true"></div>
+                <div class="stage-corner stage-corner--tr" aria-hidden="true"></div>
+                <div class="stage-corner stage-corner--bl" aria-hidden="true"></div>
+                <div class="stage-corner stage-corner--br" aria-hidden="true"></div>
+                <span class="stage-tag">VISION FEED <span>●</span></span>
+              </div>
+              <div class="preview-footer">
+                <span><i class="privacy-lock" aria-hidden="true"></i> PRIVATE BY DESIGN · PROCESSING IN THIS BROWSER</span>
+                <span id="frame-status">AWAITING SOURCE</span>
+              </div>
+            </section>
+
+            <aside class="results-panel" aria-label="Detection results">
+              <div class="results-title">
+                <div><p class="micro-label">MODEL OUTPUT</p><h3>Detections<span class="title-period">.</span></h3></div>
+                <div class="count-orbit" aria-label="Number of detected objects"><span id="detection-count">0</span><small>FOUND</small></div>
+              </div>
+              <div class="results-divider"></div>
+              <p class="results-caption" id="results-caption">Load a source to inspect its contents.</p>
+              <ul class="detection-list" id="detection-list" aria-live="polite">
+                <li class="empty-result"><span class="empty-result-mark">＋</span><span>Detection labels will appear here.</span></li>
+              </ul>
+              <div class="results-footer">
+                <span class="model-name"><span class="model-mini-dot"></span> COCO-SSD / MOBILE NET</span>
+                <span id="inference-time">— MS</span>
+              </div>
+            </aside>
+          </div>
+          <div class="analysis-message" id="analysis-message" role="status" aria-live="polite" hidden>
+            <span class="message-symbol" aria-hidden="true">!</span>
+            <span id="message-text"></span>
+            <button type="button" class="message-retry" id="retry-model" hidden>Try again</button>
+          </div>
+        </section>
+
+        <section class="principles" aria-label="How the demo works">
+          <div><span class="principle-number">01</span><span>YOU CHOOSE THE FRAME</span></div>
+          <div><span class="principle-number">02</span><span>MODEL RUNS LOCALLY</span></div>
+          <div><span class="principle-number">03</span><span>RESULTS STAY WITH YOU</span></div>
+        </section>
+      </main>
+      <footer class="page-footer"><span>VISION STUDIO <span class="footer-divider">/</span> BROWSER DEMO</span><span>POWERED BY TENSORFLOW.JS + COCO-SSD</span></footer>
+    </div>
+
+    <input id="media-input" class="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime,.jpg,.jpeg,.png,.webp,.mp4,.webm,.mov">
+  </body>
+</html>
