@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#071019">
-    <meta name="description" content="A private, browser-based object detection demo for images, video, and webcam.">
+    <meta name="description" content="Describe images, video, and webcam scenes privately in your browser, with spoken results and object detection.">
     <title>Vision Studio — Browser Object Detection</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -35,7 +35,7 @@
         <section class="intro" id="intro">
           <div class="eyebrow"><span class="eyebrow-line"></span> OBJECT PERCEPTION · COCO-SSD</div>
           <h1>See what’s<br><span class="headline-accent">in the frame.</span></h1>
-          <p class="intro-copy">A closer look at everyday vision. Drop in a still, roll a clip, or open your camera to detect the objects around you.</p>
+          <p class="intro-copy">Choose a picture, video, or webcam and get an AI generated scene description, spoken aloud when you ask, alongside object detections.</p>
         </section>
 
         <section class="start-layout" id="start-view" aria-label="Choose media to analyze">
@@ -114,12 +114,27 @@
               </div>
             </section>
 
-            <aside class="results-panel" aria-label="Detection results">
+            <aside class="results-panel" aria-label="AI scene description and object detections">
+              <section class="scene-summary" aria-labelledby="scene-title">
+                <p class="micro-label">WHAT THE AI SEES</p>
+                <h3 id="scene-title">Scene description<span class="title-period">.</span></h3>
+                <p class="scene-description" id="scene-description" aria-live="polite">Choose an image or video to describe the scene.</p>
+                <p class="caption-limit" id="caption-limit" hidden>Video and webcam captions use sampled frames, not continuous action recognition. They can be wrong.</p>
+                <div class="caption-status-row" role="status" aria-live="polite">
+                  <span class="caption-loader" id="caption-loader" aria-hidden="true" hidden></span>
+                  <p class="caption-status" id="caption-status">The caption model loads the first time you analyze media.</p>
+                </div>
+                <div class="speech-actions">
+                  <button class="button button--quiet" id="speak-description" type="button" disabled>Speak description</button>
+                  <button class="button button--quiet" id="narrate-toggle" type="button" aria-pressed="false" hidden>Turn on live narration</button>
+                  <button class="button button--quiet" id="retry-caption" type="button" hidden>Retry description</button>
+                </div>
+              </section>
+              <div class="results-divider"></div>
               <div class="results-title">
                 <div><p class="micro-label">MODEL OUTPUT</p><h3>Detections<span class="title-period">.</span></h3></div>
                 <div class="count-orbit" aria-label="Number of detected objects"><span id="detection-count">0</span><small>FOUND</small></div>
               </div>
-              <div class="results-divider"></div>
               <p class="results-caption" id="results-caption">Load a source to inspect its contents.</p>
               <ul class="detection-list" id="detection-list" aria-live="polite">
                 <li class="empty-result"><span class="empty-result-mark">＋</span><span>Detection labels will appear here.</span></li>
@@ -143,7 +158,7 @@
           <div><span class="principle-number">03</span><span>RESULTS STAY WITH YOU</span></div>
         </section>
       </main>
-      <footer class="page-footer"><span>VISION STUDIO <span class="footer-divider">/</span> BROWSER DEMO</span><span>POWERED BY TENSORFLOW.JS + COCO-SSD</span></footer>
+      <footer class="page-footer"><span>VISION STUDIO <span class="footer-divider">/</span> BROWSER DEMO</span><span>IMAGE CAPTIONING + COCO-SSD / LOCAL INFERENCE</span></footer>
     </div>
 
     <input id="media-input" class="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime,.jpg,.jpeg,.png,.webp,.mp4,.webm,.mov">

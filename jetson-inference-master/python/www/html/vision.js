@@ -3,7 +3,10 @@
 
   const TFJS_URL = "https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js";
   const COCO_URL = "https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js";
+  const TRANSFORMERS_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2";
+  const CAPTION_MODEL = "Xenova/vit-gpt2-image-captioning";
   const INFERENCE_INTERVAL_MS = 300;
+  const CAPTION_INTERVAL_MS = 3500;
   const MIN_CONFIDENCE = 0.4;
 
   const elements = {
@@ -34,6 +37,13 @@
     detectionCount: document.getElementById("detection-count"),
     detectionList: document.getElementById("detection-list"),
     resultsCaption: document.getElementById("results-caption"),
+    sceneDescription: document.getElementById("scene-description"),
+    captionLimit: document.getElementById("caption-limit"),
+    captionStatus: document.getElementById("caption-status"),
+    captionLoader: document.getElementById("caption-loader"),
+    speakDescription: document.getElementById("speak-description"),
+    narrateToggle: document.getElementById("narrate-toggle"),
+    retryCaption: document.getElementById("retry-caption"),
     inferenceTime: document.getElementById("inference-time"),
     analysisMessage: document.getElementById("analysis-message"),
     messageText: document.getElementById("message-text"),
@@ -43,6 +53,13 @@
 
   let model = null;
   let modelPromise = null;
+  let captionModel = null;
+  let captionModelPromise = null;
+  let captionBusy = false;
+  let captionFailureGeneration = null;
+  let lastCaptionAt = 0;
+  let lastSpokenCaption = "";
+  let liveNarration = false;
   let sourceKind = null;
   let objectUrl = null;
   let cameraStream = null;
@@ -95,6 +112,102 @@
     lastDetections = [];
   }
 
+  function speakDescription(text = elements.sceneDescription.textContent) {
+    const sentence = String(text || "").trim();
+    if (!sentence || !("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) {
+      setCaptionStatus("Speech output is not available in this browser.");
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(sentence);
+    utterance.lang = document.documentElement.lang || "en-US";
+    utterance.rate = 1;
+    window.speechSynthesis.speak(utterance);
+  }
+
+  function setCaptionStatus(message, loading = false) {
+    elements.captionStatus.textContent = message;
+    elements.captionLoader.hidden = !loading;
+  }
+
+  async function ensureCaptionModel() {
+    if (captionModel) return captionModel;
+    if (captionModelPromise) return captionModelPromise;
+
+    captionModelPromise = (async () => {
+      setCaptionStatus("Loading the scene caption model. The first download may take a few minutes.", true);
+      const { pipeline } = await import(TRANSFORMERS_URL);
+      const options = { dtype: "q8", progress_callback: (progress) => {
+        if (progress && progress.status === "progress" && Number.isFinite(progress.progress)) {
+          setCaptionStatus(`Downloading caption model: ${Math.round(progress.progress)}%.`, true);
+        }
+      } };
+      if (navigator.gpu) {
+        try {
+          captionModel = await pipeline("image-to-text", CAPTION_MODEL, { ...options, device: "webgpu" });
+        } catch (error) {
+          console.warn("WebGPU caption model unavailable; retrying with WebAssembly.", error);
+          setCaptionStatus("GPU inference is unavailable; starting the compatible CPU model.", true);
+          captionModel = await pipeline("image-to-text", CAPTION_MODEL, { ...options, device: "wasm" });
+        }
+      } else {
+        captionModel = await pipeline("image-to-text", CAPTION_MODEL, { ...options, device: "wasm" });
+      }
+      return captionModel;
+    })().catch((error) => {
+      captionModelPromise = null;
+      throw error;
+    });
+    return captionModelPromise;
+  }
+
+  async function captionCurrentFrame(media, token) {
+    if (captionBusy || !sourceKind || token !== generation || captionFailureGeneration === token) return;
+    const now = performance.now();
+    if (sourceKind !== "image" && now - lastCaptionAt < CAPTION_INTERVAL_MS) return;
+    captionBusy = true;
+    lastCaptionAt = now;
+    setCaptionStatus("Reading a frame and preparing its scene description…", true);
+    try {
+      const captioner = await ensureCaptionModel();
+      if (token !== generation) return;
+      const size = getMediaSize();
+      if (!size.width || !size.height) return;
+      const scale = Math.min(1, 960 / Math.max(size.width, size.height));
+      const frame = document.createElement("canvas");
+      frame.width = Math.max(1, Math.round(size.width * scale));
+      frame.height = Math.max(1, Math.round(size.height * scale));
+      frame.getContext("2d", { alpha: false }).drawImage(media, 0, 0, frame.width, frame.height);
+      const result = await captioner(frame, { max_new_tokens: 48 });
+      if (token !== generation) return;
+      const caption = Array.isArray(result) ? result[0]?.generated_text : result?.generated_text;
+      if (!caption || !String(caption).trim()) throw new Error("The caption model returned an empty description.");
+      const cleanCaption = String(caption).trim();
+      elements.sceneDescription.textContent = cleanCaption;
+      elements.speakDescription.disabled = false;
+      elements.retryCaption.hidden = true;
+      setCaptionStatus(sourceKind === "image"
+        ? "Still image caption ready. It may be wrong."
+        : "Sampled frame caption ready. It may be wrong.");
+      if (liveNarration && cleanCaption !== lastSpokenCaption) {
+        lastSpokenCaption = cleanCaption;
+        speakDescription(cleanCaption);
+      }
+    } catch (error) {
+      if (token !== generation) return;
+      console.error("Scene captioning failed:", error);
+      setCaptionStatus("Scene description could not load. Check your connection to jsDelivr and Hugging Face, then select the media again.");
+      captionFailureGeneration = token;
+      elements.retryCaption.hidden = false;
+    } finally {
+      captionBusy = false;
+      if (token !== generation && sourceKind) {
+        const activeMedia = sourceKind === "image" ? elements.image : elements.video;
+        window.setTimeout(() => captionCurrentFrame(activeMedia, generation), 0);
+      }
+    }
+  }
+
   function cancelFrameLoop() {
     if (frameHandle !== null) {
       cancelAnimationFrame(frameHandle);
@@ -107,6 +220,19 @@
     cancelFrameLoop();
     isDetecting = false;
     lastInferenceAt = 0;
+    lastCaptionAt = 0;
+    captionFailureGeneration = null;
+    liveNarration = false;
+    lastSpokenCaption = "";
+    elements.narrateToggle.hidden = true;
+    elements.narrateToggle.setAttribute("aria-pressed", "false");
+    elements.narrateToggle.textContent = "Turn on live narration";
+    elements.speakDescription.disabled = true;
+    elements.retryCaption.hidden = true;
+    elements.sceneDescription.textContent = "Choose an image or video to describe the scene.";
+    elements.captionLimit.hidden = true;
+    setCaptionStatus("The caption model loads the first time you analyze media.");
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     clearCanvas();
 
     if (cameraStream) {
@@ -233,7 +359,7 @@
     console.error("Object detection failed:", error);
     cancelFrameLoop();
     showAnalysisMessage("The model could not analyze this frame. Check that the CDN and model files are reachable, then try again.", true);
-    setModelState("error", "MODEL ERROR");
+      setModelState("error", "DETECTOR ERROR");
   }
 
   function videoPlaybackError(video) {
@@ -255,17 +381,17 @@
     if (modelPromise) return modelPromise;
 
     modelPromise = (async () => {
-      setModelState("loading", "LOADING MODEL");
+      setModelState("loading", "LOADING DETECTOR");
       setRunState("is-loading", "LOADING MODEL");
       await loadScript(TFJS_URL, () => Boolean(window.tf));
       await loadScript(COCO_URL, () => Boolean(window.cocoSsd));
       if (!window.tf || !window.cocoSsd) throw new Error("The TensorFlow.js model libraries did not initialize.");
       model = await window.cocoSsd.load({ base: "mobilenet_v2" });
-      setModelState("ready", "MODEL READY");
+      setModelState("ready", "DETECTOR READY");
       return model;
     })().catch((error) => {
       modelPromise = null;
-      setModelState("error", "MODEL UNAVAILABLE");
+      setModelState("error", "DETECTOR UNAVAILABLE");
       throw error;
     });
     return modelPromise;
@@ -305,6 +431,7 @@
     if (!media || (sourceKind !== "image" && media.readyState < HTMLMediaElement.HAVE_CURRENT_DATA)) return;
     isDetecting = true;
     try {
+      void captionCurrentFrame(media, token);
       const detector = await ensureModel();
       if (token !== generation) return;
       const started = performance.now();
@@ -358,6 +485,13 @@
     elements.detectionCount.textContent = "0";
     elements.inferenceTime.textContent = "— MS";
     elements.resultsCaption.textContent = "Preparing the local detection model.";
+    elements.sceneDescription.textContent = "Preparing an AI description of the scene…";
+    elements.captionLimit.hidden = kind === "image";
+    elements.speakDescription.disabled = true;
+    elements.narrateToggle.hidden = kind === "image";
+    setCaptionStatus(kind === "image"
+      ? "The caption model runs in your browser. Its first download may be large."
+      : "The caption model runs in your browser; video captions use sampled frames, not continuous action recognition.");
     elements.detectionList.innerHTML = '<li class="empty-result"><span class="empty-result-mark">…</span><span>Loading COCO-SSD in your browser.</span></li>';
     elements.placeholder.hidden = false;
     elements.analysisMessage.hidden = true;
@@ -477,7 +611,7 @@
     elements.startView.hidden = false;
     elements.analysisMessage.hidden = true;
     setRunState("", "PREPARING");
-    setModelState(model ? "ready" : "", model ? "MODEL READY" : "MODEL IDLE");
+    setModelState(model ? "ready" : "", model ? "DETECTOR READY" : "MODEL IDLE");
   }
 
   elements.chooseFile.addEventListener("click", (event) => {
@@ -529,6 +663,26 @@
       runVideoLoop(generation);
     } else {
       analyzeCurrentFrame(generation);
+    }
+  });
+  elements.speakDescription.addEventListener("click", () => speakDescription());
+  elements.retryCaption.addEventListener("click", () => {
+    captionModel = null;
+    captionModelPromise = null;
+    captionFailureGeneration = null;
+    elements.retryCaption.hidden = true;
+    lastCaptionAt = 0;
+    const media = sourceKind === "image" ? elements.image : elements.video;
+    void captionCurrentFrame(media, generation);
+  });
+  elements.narrateToggle.addEventListener("click", () => {
+    liveNarration = !liveNarration;
+    elements.narrateToggle.setAttribute("aria-pressed", String(liveNarration));
+    elements.narrateToggle.textContent = liveNarration ? "Turn off live narration" : "Turn on live narration";
+    if (!liveNarration && "speechSynthesis" in window) window.speechSynthesis.cancel();
+    if (liveNarration && elements.sceneDescription.textContent && !elements.speakDescription.disabled) {
+      lastSpokenCaption = elements.sceneDescription.textContent;
+      speakDescription();
     }
   });
   elements.video.addEventListener("play", () => {
